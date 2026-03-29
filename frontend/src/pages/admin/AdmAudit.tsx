@@ -7,7 +7,7 @@ import * as XLSX from 'xlsx'
 
 interface Props { adminName: string }
 
-const PAGE_SIZE = 15
+const PAGE_SIZE = 10
 
 function mapApiAuditEvent(e: ApiAuditEvent): AuditEvent {
   return {
@@ -129,13 +129,16 @@ export default function AdmAudit({ adminName }: Props) {
   const [apiEvents, setApiEvents] = useState<AuditEvent[]>([])
   const [users, setUsers] = useState<Array<{ id: string; name: string; location_ids?: string[]; locationIds?: string[] }>>([])
   const [fetchError, setFetchError] = useState('')
+  const [loading, setLoading] = useState(true)
   const [isExporting, setIsExporting] = useState(false)
   const [showExportMenu, setShowExportMenu] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setFetchError('')
-    listAuditEvents()
+    setLoading(true)
+    
+    const p1 = listAuditEvents({ page_size: 5000 })
       .then(r => setApiEvents(r.items.map(mapApiAuditEvent)))
       .catch((err) => {
         const error = err instanceof Error ? err : new Error(String(err));
@@ -147,9 +150,11 @@ export default function AdmAudit({ adminName }: Props) {
         }
       })
 
-    import('../../api/admin').then(({ listUsers }) => {
-      listUsers().then(r => setUsers(r.items)).catch(() => {})
+    const p2 = import('../../api/admin').then(({ listUsers }) => {
+      return listUsers({ page_size: 5000 }).then(r => setUsers(r.items)).catch(() => {})
     }).catch(() => {})
+
+    Promise.all([p1, p2]).finally(() => setLoading(false))
   }, [])
 
   const sourceEvents = apiEvents.length > 0 ? apiEvents : AUDIT_EVENTS
@@ -470,7 +475,9 @@ export default function AdmAudit({ adminName }: Props) {
         </div>
 
         <div className="card-body" style={{padding:0}}>
-          {filtered.length===0 ? (
+          {loading ? (
+            <div style={{padding:'48px 32px',textAlign:'center',color:'var(--ts)',fontSize:13}}>Loading audit events...</div>
+          ) : filtered.length===0 ? (
             <div style={{padding:'48px 32px',textAlign:'center'}}>
               <div style={{fontSize:36,marginBottom:10}}>🔍</div>
               <div style={{fontWeight:600,color:'var(--td)'}}>No events match filters</div>

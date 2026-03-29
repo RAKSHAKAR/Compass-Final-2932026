@@ -8,6 +8,22 @@ import { me as getMe } from '../../api/auth'
 import { ApiError } from '../../api/client'
 import type { ApiUser, ApiRole } from '../../api/types'
 
+// Inline Modal component
+const Modal = ({ isOpen, onClose, title, width, children }: { isOpen: boolean, onClose: () => void, title: string, width?: number, children: React.ReactNode }) => {
+  if (!isOpen) return null;
+  return (
+    <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}>
+      <div style={{ background: '#fff', padding: '24px', borderRadius: '8px', width: width || 400, maxWidth: '90%', boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+          <h3 style={{ margin: 0, fontSize: '16px', color: 'var(--td, #333)' }}>{title}</h3>
+          <button onClick={onClose} style={{ cursor: 'pointer', background: 'none', border: 'none', fontSize: '20px', color: 'var(--ts, #666)' }}>&times;</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+};
+
 function mapApiUser(u: ApiUser): User {
   const roleMap: Partial<Record<ApiRole, User['role']>> = {
     OPERATOR: 'operator', CONTROLLER: 'controller', DGM: 'dgm',
@@ -71,7 +87,7 @@ export default function AdmUsers({ adminName }: Props) {
   const [users,        setUsers]        = useState<User[]>([])
   const [loading,      setLoading]      = useState(true)
   const [fetchError,   setFetchError]   = useState('')
-  const [apiLocations, setApiLocations] = useState<{id: string; name: string}[]>(LOCATIONS.map(l => ({ id: l.id, name: l.name })))
+  const [apiLocations, setApiLocations] = useState<{id: string; name: string; cost_center?: string | null}[]>(LOCATIONS.map(l => ({ id: l.id, name: l.name, cost_center: l.cost_center })))
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
 
   // ── Access delegation (operator + controller) ─────────────────────────
@@ -101,7 +117,7 @@ export default function AdmUsers({ adminName }: Props) {
       })
       .finally(() => setLoading(false))
     listLocations()
-      .then(r => setApiLocations(r.items.map(l => ({ id: l.id, name: l.name }))))
+      .then(r => setApiLocations(r.items.map(l => ({ id: l.id, name: l.name, cost_center: l.cost_center }))))
       .catch(() => { /* keep mock */ })
     listAccessGrants().then(res => {
       const op:   Record<string, AccessGrant> = {}
@@ -345,25 +361,24 @@ export default function AdmUsers({ adminName }: Props) {
         </div>
       </div>
 
-      {/* ── Purge confirmation banner ── */}
-      {purgeConfirm && (
-        <div style={{background:'#fff5f5',border:'1.5px solid var(--red)',borderRadius:10,padding:'14px 20px',marginBottom:16,display:'flex',gap:14,alignItems:'center',flexWrap:'wrap'}}>
-          <span style={{fontSize:13,fontWeight:600,color:'var(--red)',flex:1}}>
-            ⚠ This will permanently delete all users except the Admin account. This cannot be undone.
-          </span>
-          <button className="btn btn-ghost" style={{fontSize:12,padding:'5px 16px',color:'var(--red)',border:'1px solid var(--red)',fontWeight:700}} onClick={handlePurge} disabled={purging}>
-            {purging ? 'Removing…' : 'Yes, Remove All'}
-          </button>
-          <button className="btn btn-ghost" style={{fontSize:12,padding:'5px 14px'}} onClick={()=>setPurgeConfirm(false)} disabled={purging}>
+      {/* ── Purge confirmation Modal ── */}
+      <Modal isOpen={purgeConfirm} onClose={() => setPurgeConfirm(false)} title="Remove All Users" width={420}>
+        <p style={{ fontSize: 13, color: 'var(--ts)', marginBottom: 24, lineHeight: 1.5 }}>
+          Are you sure you want to remove all users? This will <strong>permanently delete all users</strong> except the Admin account. This cannot be undone.
+        </p>
+        <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
+          <button className="btn btn-ghost" onClick={() => setPurgeConfirm(false)} disabled={purging}>
             Cancel
           </button>
+          <button className="btn btn-primary" style={{ background: 'var(--red)', border: 'none' }} onClick={handlePurge} disabled={purging}>
+            {purging ? 'Removing...' : 'Yes, Remove All'}
+          </button>
         </div>
-      )}
+      </Modal>
 
       <div className="card">
         <div className="card-header">
-          <span className="card-title">All Users</span>
-          <span className="card-sub">{users.length} total · {users.filter(u=>u.active).length} active</span>
+          <span className="card-title">All Users <span style={{fontSize: 13, color: 'var(--ts)', fontWeight: 500, marginLeft: 6}}>({users.length} total · {users.filter(u=>u.active).length} active)</span></span>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <input
               className="f-inp"
@@ -388,7 +403,7 @@ export default function AdmUsers({ adminName }: Props) {
               style={{ fontSize: 12, width: 180 }}
             >
               <option value="">All locations</option>
-              {apiLocations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+              {apiLocations.map(l => <option key={l.id} value={l.id}>{l.name} (CC: {l.cost_center || l.id})</option>)}
             </select>
             {(filterRole || filterLoc || filterName) && (
               <button
@@ -402,6 +417,10 @@ export default function AdmUsers({ adminName }: Props) {
           </div>
         </div>
         <div className="card-body" style={{padding:0}}>
+          {loading ? (
+            <div style={{padding:'48px 32px',textAlign:'center',color:'var(--ts)',fontSize:13}}>Loading users...</div>
+          ) : (
+            <>
           <table className="dt">
             <thead>
               <tr>
@@ -410,10 +429,7 @@ export default function AdmUsers({ adminName }: Props) {
               </tr>
             </thead>
             <tbody>
-              {loading && (
-                <tr><td colSpan={6} style={{textAlign:'center',padding:'24px',color:'var(--ts)',fontSize:13}}>Loading users…</td></tr>
-              )}
-              {!loading && fetchError && (
+              {fetchError && (
                 <tr><td colSpan={6} style={{textAlign:'center',padding:'16px',color:'var(--red)',fontSize:13,fontWeight:600}}>⚠ {fetchError}</td></tr>
               )}
               {/* Add row */}
@@ -499,6 +515,8 @@ export default function AdmUsers({ adminName }: Props) {
                 <button className="btn btn-ghost" style={{fontSize:12,padding:'4px 12px'}} disabled={page>=totalPages-1} onClick={()=>setPage(p=>p+1)}>Next →</button>
               </div>
             </div>
+          )}
+          </>
           )}
         </div>
       </div>
@@ -717,7 +735,7 @@ type UserForm = { name: string; email: string; role: Role; locationIds: string[]
 type FormErrors = Record<string, string>
 
 function AddEditForm({ form, setForm, errors, setErrors, locNeeded, toggleLoc, locations, onSave, onCancel, isAdd }:
-  { form: UserForm; setForm: React.Dispatch<React.SetStateAction<UserForm>>; errors: FormErrors; setErrors: React.Dispatch<React.SetStateAction<FormErrors>>; locNeeded: boolean; toggleLoc:(id:string)=>void; locations: {id:string;name:string}[]; onSave:()=>void; onCancel:()=>void; isAdd: boolean }) {
+  { form: UserForm; setForm: React.Dispatch<React.SetStateAction<UserForm>>; errors: FormErrors; setErrors: React.Dispatch<React.SetStateAction<FormErrors>>; locNeeded: boolean; toggleLoc:(id:string)=>void; locations: {id:string;name:string;cost_center?:string|null}[]; onSave:()=>void; onCancel:()=>void; isAdd: boolean }) {
 
   function handleNameChange(val: string) {
     setForm(p => ({ ...p, name: val, ...(isAdd ? { password: generatePassword(val) } : {}) }))
@@ -808,7 +826,7 @@ function AddEditForm({ form, setForm, errors, setErrors, locNeeded, toggleLoc, l
                       onChange={()=>{toggleLoc(l.id);setErrors(p=>({...p,locationIds:''}))}}
                       style={{accentColor:'var(--g7)'}}/>
                 }
-                {l.name}
+                {l.name} (CC: {l.cost_center || l.id})
               </label>
             ))}
           </div>

@@ -37,9 +37,8 @@ function mapApiLocation(l: ApiLocation): Location {
 }
 
 // Props interface removed to clear unused variable warning
-
 const EMPTY_FORM = { id: '', cost_center: '', name:'', expectedCash:'', tolerancePct:'' }
-const PAGE_SIZE  = 15
+const PAGE_SIZE  = 10
 
 function pageNums(cur: number, total: number): (number | 'gap')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i)
@@ -52,15 +51,22 @@ const DEFAULTS_INIT: { tolerancePct: string; slaHours: string } = { tolerancePct
 
 export default function AdmLocations() {
   const [locs, setLocs] = useState<Location[]>([...LOCATIONS])
+  const [loading, setLoading] = useState(true)
 
   const fetchLocations = () => {
+    setLoading(true)
     listLocations()
       .then(r => setLocs(r.items.map(mapApiLocation)))
       .catch(() => { /* fall back to mock */ })
+      .finally(() => setLoading(false))
   }
 
   useEffect(() => {
-    fetchLocations()
+    // Fetch directly on mount to avoid synchronous setState inside the effect
+    listLocations()
+      .then(r => setLocs(r.items.map(mapApiLocation)))
+      .catch(() => { /* fall back to mock */ })
+      .finally(() => setLoading(false))
   }, [])
   
   const [mode,     setMode]     = useState<'add'|{id:string}|null>(null)
@@ -295,8 +301,7 @@ export default function AdmLocations() {
 
       <div className="card">
         <div className="card-header">
-          <span className="card-title">All Locations</span>
-          <span className="card-sub">{locs.length} total · {locs.filter(l=>l.active).length} active</span>
+          <span className="card-title">All Locations <span style={{fontSize: 13, color: 'var(--ts)', fontWeight: 500, marginLeft: 6}}>({locs.length} total · {locs.filter(l=>l.active).length} active)</span></span>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
             <select
               className="f-inp"
@@ -305,7 +310,7 @@ export default function AdmLocations() {
               style={{ fontSize: 12, width: 200 }}
             >
               <option value="">All locations</option>
-              {locs.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+              {locs.map(l => <option key={l.id} value={l.id}>{l.name} (CC: {l.cost_center || l.id})</option>)}
             </select>
             {filterLoc && (
               <button
@@ -319,6 +324,10 @@ export default function AdmLocations() {
           </div>
         </div>
         <div className="card-body" style={{padding:0}}>
+          {loading ? (
+            <div style={{padding:'48px 32px',textAlign:'center',color:'var(--ts)',fontSize:13}}>Loading locations...</div>
+          ) : (
+            <>
           <table className="dt">
             <thead>
               <tr>
@@ -419,6 +428,8 @@ export default function AdmLocations() {
                 <button className="btn btn-ghost" style={{fontSize:12,padding:'4px 12px'}} disabled={page>=totalPages-1} onClick={()=>setPage(p=>p+1)}>Next →</button>
               </div>
             </div>
+          )}
+          </>
           )}
         </div>
       </div>
